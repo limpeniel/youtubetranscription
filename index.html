@@ -56,7 +56,15 @@
 <body>
   <h1>SRT Studio — YouTube SRT &amp; Korean Reference Subtitler</h1>
 
-  <!-- Step 1: YouTube Link -> Base SRT (shown as result) -->
+  <!-- Step A: Connect to Colab -->
+  <div class="card">
+    <h2>0. Connect to Google Colab Backend</h2>
+    <label for="backendUrl">Colab Public URL (from cloudflared output, e.g. https://xxxx.trycloudflare.com)</label>
+    <input id="backendUrl" type="text" placeholder="https://your-tunnel.trycloudflare.com" />
+    <div id="connStatus" class="status">Paste your Colab tunnel URL above before generating or translating.</div>
+  </div>
+
+  <!-- Step B: YouTube Link -> Base SRT (shown as result) -->
   <div class="card">
     <h2>1. Paste YouTube Link → Full Original Transcription SRT</h2>
     <label for="ytUrl">YouTube URL</label>
@@ -75,7 +83,7 @@
     <textarea id="baseSrtOutput" placeholder="Original SRT will appear here after transcription..."></textarea>
   </div>
 
-  <!-- Steps 2 & 3: Upload .docx or .pdf Reference + Translate to Korean -->
+  <!-- Step C: Upload .docx or .pdf Reference + Translate to Korean -->
   <div class="card">
     <h2>2 &amp; 3. Upload Bilingual Reference (.docx or .pdf) &amp; Translate to Korean</h2>
     <label for="refFile">Bilingual Reference File (English &amp; Korean — .docx or .pdf)</label>
@@ -85,7 +93,7 @@
     <div id="translateStatus" class="status"></div>
   </div>
 
-  <!-- Steps 4 & 5: View Original + Korean & Export as SRT -->
+  <!-- Step D & E: View Original + Korean & Export as SRT -->
   <div class="card">
     <h2>4 &amp; 5. Original Transcription &amp; Korean Translation Results</h2>
     <button id="exportBtn" onclick="exportSrt()" disabled>Export as SRT</button>
@@ -95,14 +103,28 @@
   </div>
 
   <script>
-    const API_BASE = "https://37f189daeb23b3.app.lhr.life";
+    const backendInput = document.getElementById("backendUrl");
+    const savedUrl = localStorage.getItem("srt_studio_backend_url");
+    if (savedUrl) backendInput.value = savedUrl;
+
+    backendInput.addEventListener("change", () => {
+      localStorage.setItem("srt_studio_backend_url", backendInput.value.trim());
+    });
+
     let translatedCues = [];
 
-    function apiUrl(path) {
-      return `${API_BASE.replace(/\/+$/, "")}${path}`;
+    function getBaseUrl() {
+      const url = backendInput.value.trim().replace(/\/+$/, "");
+      if (!url) {
+        alert("Please paste your Google Colab tunnel URL first.");
+        throw new Error("Missing backend URL");
+      }
+      localStorage.setItem("srt_studio_backend_url", url);
+      return url;
     }
 
     async function runTranscribe() {
+      const baseUrl = getBaseUrl();
       const ytUrl = document.getElementById("ytUrl").value.trim();
       const modelSize = document.getElementById("modelSize").value;
       if (!ytUrl) {
@@ -116,7 +138,7 @@
       status.textContent = "Downloading audio and transcribing on Colab... (longer videos take more time)";
 
       try {
-        const res = await fetch(apiUrl("/api/transcribe"), {
+        const res = await fetch(`${baseUrl}/api/transcribe`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ youtube_url: ytUrl, model_size: modelSize }),
@@ -133,6 +155,7 @@
     }
 
     async function runTranslate() {
+      const baseUrl = getBaseUrl();
       const srtText = document.getElementById("baseSrtOutput").value.trim();
       const fileInput = document.getElementById("refFile");
       if (!srtText) {
@@ -152,7 +175,7 @@
           formData.append("reference_file", fileInput.files[0]);
         }
 
-        const res = await fetch(apiUrl("/api/translate"), {
+        const res = await fetch(`${baseUrl}/api/translate`, {
           method: "POST",
           body: formData,
         });
