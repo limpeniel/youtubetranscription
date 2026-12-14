@@ -7,7 +7,7 @@
   <style>
     body {
       font-family: system-ui, -apple-system, sans-serif;
-      max-width: 1000px;
+      max-width: 1120px;
       margin: 24px auto;
       padding: 0 16px;
       background: #f8fafc;
@@ -33,7 +33,7 @@
       font-family: inherit;
       font-size: 0.95rem;
     }
-    textarea { min-height: 180px; font-family: ui-monospace, monospace; font-size: 0.85rem; }
+    #baseSrtOutput { min-height: 180px; font-family: ui-monospace, monospace; font-size: 0.85rem; }
     button {
       background: #2563eb;
       color: #fff;
@@ -72,16 +72,44 @@
       background: #2563eb;
       transition: width 0.25s ease;
     }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-    th, td { border: 1px solid #e2e8f0; padding: 8px; text-align: left; vertical-align: top; }
+    table {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: collapse;
+      margin-top: 12px;
+    }
+    th, td {
+      border: 1px solid #e2e8f0;
+      padding: 8px;
+      text-align: left;
+      vertical-align: top;
+      overflow-wrap: break-word;
+      word-break: break-word;
+    }
     th { background: #f1f5f9; font-size: 0.85rem; }
-    td input.ko-edit { width: 100%; padding: 6px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    th.col-num, td.col-num { width: 44px; text-align: center; }
+    th.col-time, td.col-time { width: 195px; white-space: nowrap; font-size: 0.85rem; }
+    th.col-orig, td.col-orig { width: 28%; }
+    th.col-ko, td.col-ko { width: 42%; }
+    textarea.ko-edit {
+      width: 100%;
+      min-width: 100%;
+      min-height: 64px;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 0.92rem;
+      line-height: 1.45;
+      resize: vertical;
+      box-sizing: border-box;
+      overflow: hidden;
+    }
   </style>
 </head>
 <body>
   <h1>SRT Studio — YouTube SRT &amp; Korean Reference Subtitler</h1>
 
-  <!-- Step A: Connect to Colab -->
   <div class="card">
     <h2>0. Connect to Google Colab Backend</h2>
     <label for="backendUrl">Colab Public URL</label>
@@ -89,7 +117,6 @@
     <div id="connStatus" class="status">Paste your Colab tunnel URL above before generating or translating.</div>
   </div>
 
-  <!-- Step B: YouTube Link -> Base SRT (shown as result) -->
   <div class="card">
     <h2>1. Paste YouTube Link → Full Original Transcription SRT</h2>
     <label for="ytUrl">YouTube URL</label>
@@ -118,7 +145,6 @@
     <textarea id="baseSrtOutput" placeholder="Original SRT will appear here after transcription..."></textarea>
   </div>
 
-  <!-- Step C: Upload .docx or .pdf Reference + Translate to Korean -->
   <div class="card">
     <h2>2 &amp; 3. Upload Bilingual Reference (.docx or .pdf) &amp; Translate to Korean</h2>
     <label for="refFile">Bilingual Reference File (English &amp; Korean — .docx or .pdf)</label>
@@ -128,7 +154,6 @@
     <div id="translateStatus" class="status"></div>
   </div>
 
-  <!-- Step D & E: View Original + Korean & Export as SRT -->
   <div class="card">
     <h2>4 &amp; 5. Original Transcription &amp; Korean Translation Results</h2>
     <button id="exportBtn" onclick="exportSrt()" disabled>Export as SRT</button>
@@ -255,6 +280,11 @@
       }
     }
 
+    function autoResizeTextarea(el) {
+      el.style.height = "auto";
+      el.style.height = `${Math.max(64, el.scrollHeight)}px`;
+    }
+
     function renderResults(cues) {
       const container = document.getElementById("resultsContainer");
       if (!cues.length) {
@@ -264,10 +294,10 @@
 
       let rows = cues.map((cue, i) => `
         <tr>
-          <td>${i + 1}</td>
-          <td style="white-space:nowrap;">${escapeHtml(cue.timestamp)}</td>
-          <td>${escapeHtml(cue.original)}</td>
-          <td><input class="ko-edit" type="text" value="${escapeAttr(cue.korean)}" oninput="updateCue(${i}, this.value)" /></td>
+          <td class="col-num">${i + 1}</td>
+          <td class="col-time">${escapeHtml(cue.timestamp)}</td>
+          <td class="col-orig">${escapeHtml(cue.original)}</td>
+          <td class="col-ko"><textarea class="ko-edit" oninput="updateCue(${i}, this.value); autoResizeTextarea(this)">${escapeHtml(cue.korean)}</textarea></td>
         </tr>
       `).join("");
 
@@ -275,15 +305,17 @@
         <table>
           <thead>
             <tr>
-              <th>#</th>
-              <th>Timestamp</th>
-              <th>Original Transcription</th>
-              <th>Korean Translation (editable)</th>
+              <th class="col-num">#</th>
+              <th class="col-time">Timestamp</th>
+              <th class="col-orig">Original Transcription</th>
+              <th class="col-ko">Korean Translation (editable)</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
         </table>
       `;
+
+      container.querySelectorAll("textarea.ko-edit").forEach(autoResizeTextarea);
     }
 
     function updateCue(index, val) {
@@ -312,10 +344,6 @@
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;");
-    }
-
-    function escapeAttr(str) {
-      return escapeHtml(str).replace(/"/g, "&quot;");
     }
   </script>
 </body>
