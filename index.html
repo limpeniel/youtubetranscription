@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SRT Studio — YouTube to Korean SRT</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 1000px;
+      margin: 24px auto;
+      padding: 0 16px;
+      background: #f8fafc;
+      color: #0f172a;
+      line-height: 1.5;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    h1 { margin-top: 0; font-size: 1.5rem; }
+    h2 { margin-top: 0; font-size: 1.1rem; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.9rem; }
+    input[type="text"], select, textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 0.95rem;
+    }
+    textarea { min-height: 180px; font-family: ui-monospace, monospace; font-size: 0.85rem; }
+    button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    .status { margin-top: 8px; font-size: 0.9rem; color: #334155; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { border: 1px solid #e2e8f0; padding: 8px; text-align: left; vertical-align: top; }
+    th { background: #f1f5f9; font-size: 0.85rem; }
+    td input.ko-edit { width: 100%; padding: 6px; border: 1px solid #cbd5e1; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h1>SRT Studio — YouTube SRT &amp; Korean Reference Subtitler</h1>
+
+  <!-- Step A: Connect to Colab -->
+  <div class="card">
+    <h2>0. Connect to Google Colab Backend</h2>
+    <label for="backendUrl">Colab Public URL (from cloudflared output, e.g. https://xxxx.trycloudflare.com)</label>
+    <input id="backendUrl" type="text" placeholder="https://your-tunnel.trycloudflare.com" />
+    <div id="connStatus" class="status">Paste your Colab tunnel URL above before generating or translating.</div>
+  </div>
+
+  <!-- Step B: YouTube Link -> Base SRT (shown as result) -->
+  <div class="card">
+    <h2>1. Paste YouTube Link → Full Original Transcription SRT</h2>
+    <label for="ytUrl">YouTube URL</label>
+    <input id="ytUrl" type="text" placeholder="https://www.youtube.com/watch?v=..." />
+    <label for="modelSize" style="margin-top:10px;">Whisper Model Size</label>
+    <select id="modelSize">
+      <option value="turbo" selected>turbo (fast, recommended)</option>
+      <option value="large-v3">large-v3 (highest accuracy, slower)</option>
+      <option value="medium">medium</option>
+      <option value="small">small</option>
+    </select>
+    <button id="transcribeBtn" onclick="runTranscribe()">Generate Original SRT</button>
+    <div id="transcribeStatus" class="status"></div>
+
+    <label for="baseSrtOutput" style="margin-top:14px;">Original Transcription SRT Result (shown on screen; edit if needed)</label>
+    <textarea id="baseSrtOutput" placeholder="Original SRT will appear here after transcription..."></textarea>
+  </div>
+
+  <!-- Step C: Upload .docx or .pdf Reference + Translate to Korean -->
+  <div class="card">
+    <h2>2 &amp; 3. Upload Bilingual Reference (.docx or .pdf) &amp; Translate to Korean</h2>
+    <label for="refFile">Bilingual Reference File (English &amp; Korean — .docx or .pdf)</label>
+    <input id="refFile" type="file" accept=".docx,.pdf" />
+    <br />
+    <button id="translateBtn" onclick="runTranslate()">Translate Original SRT to Korean</button>
+    <div id="translateStatus" class="status"></div>
+  </div>
+
+  <!-- Step D & E: View Original + Korean & Export as SRT -->
+  <div class="card">
+    <h2>4 &amp; 5. Original Transcription &amp; Korean Translation Results</h2>
+    <button id="exportBtn" onclick="exportSrt()" disabled>Export as SRT</button>
+    <div id="resultsContainer">
+      <p class="status">No translated cues yet.</p>
+    </div>
+  </div>
+
+  <script>
+    const backendInput = document.getElementById("backendUrl");
+    const savedUrl = localStorage.getItem("srt_studio_backend_url");
+    if (savedUrl) backendInput.value = savedUrl;
+
+    backendInput.addEventListener("change", () => {
+      localStorage.setItem("srt_studio_backend_url", backendInput.value.trim());
+    });
+
+    let translatedCues = [];
+
+    function getBaseUrl() {
+      const url = backendInput.value.trim().replace(/\/+$/, "");
+      if (!url) {
+        alert("Please paste your Google Colab tunnel URL first.");
+        throw new Error("Missing backend URL");
+      }
+      localStorage.setItem("srt_studio_backend_url", url);
+      return url;
+    }
+
+    async function runTranscribe() {
+      const baseUrl = getBaseUrl();
+      const ytUrl = document.getElementById("ytUrl").value.trim();
+      const modelSize = document.getElementById("modelSize").value;
+      if (!ytUrl) {
+        alert("Please paste a YouTube URL.");
+        return;
+      }
+
+      const btn = document.getElementById("transcribeBtn");
+      const status = document.getElementById("transcribeStatus");
+      btn.disabled = true;
+      status.textContent = "Downloading audio and transcribing on Colab... (longer videos take more time)";
+
+      try {
+        const res = await fetch(`${baseUrl}/api/transcribe`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ youtube_url: ytUrl, model_size: modelSize }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Transcription failed");
+        document.getElementById("baseSrtOutput").value = data.srt || "";
+        status.textContent = `Done! Detected language: ${data.language || "auto"}`;
+      } catch (err) {
+        status.textContent = `Error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function runTranslate() {
+      const baseUrl = getBaseUrl();
+      const srtText = document.getElementById("baseSrtOutput").value.trim();
+      const fileInput = document.getElementById("refFile");
+      if (!srtText) {
+        alert("Generate or paste the original SRT first.");
+        return;
+      }
+
+      const btn = document.getElementById("translateBtn");
+      const status = document.getElementById("translateStatus");
+      btn.disabled = true;
+      status.textContent = "Reading reference file and translating SRT to Korean...";
+
+      try {
+        const formData = new FormData();
+        formData.append("srt_text", srtText);
+        if (fileInput.files && fileInput.files[0]) {
+          formData.append("reference_file", fileInput.files[0]);
+        }
+
+        const res = await fetch(`${baseUrl}/api/translate`, {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Translation failed");
+
+        translatedCues = data.cues || [];
+        renderResults(translatedCues);
+        document.getElementById("exportBtn").disabled = translatedCues.length === 0;
+        status.textContent = `Translated ${translatedCues.length} cues (Reference chars: ${data.reference_chars ?? 0}).`;
+      } catch (err) {
+        status.textContent = `Error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderResults(cues) {
+      const container = document.getElementById("resultsContainer");
+      if (!cues.length) {
+        container.innerHTML = '<p class="status">No cues returned.</p>';
+        return;
+      }
+
+      let rows = cues.map((cue, i) => `
+        <tr>
+          <td>${i + 1}</td>
+          <td style="white-space:nowrap;">${escapeHtml(cue.timestamp)}</td>
+          <td>${escapeHtml(cue.original)}</td>
+          <td><input class="ko-edit" type="text" value="${escapeAttr(cue.korean)}" oninput="updateCue(${i}, this.value)" /></td>
+        </tr>
+      `).join("");
+
+      container.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Timestamp</th>
+              <th>Original Transcription</th>
+              <th>Korean Translation (editable)</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
+    function updateCue(index, val) {
+      if (translatedCues[index]) {
+        translatedCues[index].korean = val;
+      }
+    }
+
+    function exportSrt() {
+      if (!translatedCues.length) return;
+      const srtContent = translatedCues
+        .map((c, i) => `${i + 1}\n${c.timestamp}\n${(c.korean || "").trim()}\n`)
+        .join("\n");
+
+      const blob = new Blob([srtContent], { type: "text/srt;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "korean_subtitles.srt";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function escapeAttr(str) {
+      return escapeHtml(str).replace(/"/g, "&quot;");
+    }
+  </script>
+</body>
+</html>
