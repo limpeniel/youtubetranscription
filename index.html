@@ -60,7 +60,7 @@
   <div class="card">
     <h2>0. Connect to Google Colab Backend</h2>
     <label for="backendUrl">Colab Public URL</label>
-    <input id="backendUrl" type="text" placeholder="https://your-tunnel.trycloudflare.com" />
+    <input id="backendUrl" type="text" placeholder="https://3defb7b1f069ae.app.lhr.life" />
     <div id="connStatus" class="status">Paste your Colab tunnel URL above before generating or translating.</div>
   </div>
 
@@ -113,16 +113,16 @@
 
     let translatedCues = [];
 
-    function getBaseUrl() {
-      const url = backendInput.value.trim().replace(/\/+$/, "");
-      if (!url) {
-        alert("Please paste your Google Colab tunnel URL first.");
-        throw new Error("Missing backend URL");
-      }
-      localStorage.setItem("srt_studio_backend_url", url);
-      return url;
-    }
-
+function getBaseUrl() {
+  const raw = backendInput.value.trim().replace(/\/+$/, "");
+  if (!raw || !/^https?:\/\//i.test(raw)) {
+    alert("Please paste a valid http:// or https:// Colab tunnel URL first.");
+    throw new Error("Invalid or missing backend URL");
+  }
+  localStorage.setItem("srt_studio_backend_url", raw);
+  document.getElementById("connStatus").textContent = `Using backend: ${raw}`;
+  return raw;
+}
     async function runTranscribe() {
       const baseUrl = getBaseUrl();
       const ytUrl = document.getElementById("ytUrl").value.trim();
