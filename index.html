@@ -47,6 +47,31 @@
     button:hover { background: #1d4ed8; }
     button:disabled { background: #94a3b8; cursor: not-allowed; }
     .status { margin-top: 8px; font-size: 0.9rem; color: #334155; }
+    .progress-wrap {
+      display: none;
+      margin-top: 10px;
+    }
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 4px;
+    }
+    .progress-track {
+      width: 100%;
+      height: 12px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: #2563eb;
+      transition: width 0.25s ease;
+    }
     table { width: 100%; border-collapse: collapse; margin-top: 12px; }
     th, td { border: 1px solid #e2e8f0; padding: 8px; text-align: left; vertical-align: top; }
     th { background: #f1f5f9; font-size: 0.85rem; }
@@ -78,6 +103,16 @@
     </select>
     <button id="transcribeBtn" onclick="runTranscribe()">Generate Original SRT</button>
     <div id="transcribeStatus" class="status"></div>
+
+    <div id="transcribeProgressWrap" class="progress-wrap">
+      <div class="progress-header">
+        <span id="transcribeStage">Starting...</span>
+        <span id="transcribePercent">0%</span>
+      </div>
+      <div class="progress-track">
+        <div id="transcribeBar" class="progress-fill"></div>
+      </div>
+    </div>
 
     <label for="baseSrtOutput" style="margin-top:14px;">Original Transcription SRT Result (shown on screen; edit if needed)</label>
     <textarea id="baseSrtOutput" placeholder="Original SRT will appear here after transcription..."></textarea>
@@ -113,16 +148,27 @@
 
     let translatedCues = [];
 
-function getBaseUrl() {
-  const raw = backendInput.value.trim().replace(/\/+$/, "");
-  if (!raw || !/^https?:\/\//i.test(raw)) {
-    alert("Please paste a valid http:// or https:// Colab tunnel URL first.");
-    throw new Error("Invalid or missing backend URL");
-  }
-  localStorage.setItem("srt_studio_backend_url", raw);
-  document.getElementById("connStatus").textContent = `Using backend: ${raw}`;
-  return raw;
-}
+    function getBaseUrl() {
+      const raw = backendInput.value.trim().replace(/\/+$/, "");
+      if (!raw || !/^https?:\/\//i.test(raw)) {
+        alert("Please paste a valid http:// or https:// Colab tunnel URL first.");
+        throw new Error("Invalid or missing backend URL");
+      }
+      localStorage.setItem("srt_studio_backend_url", raw);
+      document.getElementById("connStatus").textContent = `Using backend: ${raw}`;
+      return raw;
+    }
+
+    function setTranscribeProgress(percent, stage) {
+      const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+      document.getElementById("transcribeProgressWrap").style.display = "block";
+      document.getElementById("transcribeBar").style.width = `${pct}%`;
+      document.getElementById("transcribePercent").textContent = `${pct}%`;
+      if (stage) {
+        document.getElementById("transcribeStage").textContent = stage;
+      }
+    }
+
     async function runTranscribe() {
       const baseUrl = getBaseUrl();
       const ytUrl = document.getElementById("ytUrl").value.trim();
@@ -135,18 +181,34 @@ function getBaseUrl() {
       const btn = document.getElementById("transcribeBtn");
       const status = document.getElementById("transcribeStatus");
       btn.disabled = true;
-      status.textContent = "Downloading audio and transcribing on Colab... (longer videos take more time)";
+      status.textContent = "";
+      setTranscribeProgress(2, "Starting transcription job...");
 
       try {
-        const res = await fetch(`${baseUrl}/api/transcribe`, {
+        const startRes = await fetch(`${baseUrl}/api/transcribe`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ youtube_url: ytUrl, model_size: modelSize }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Transcription failed");
-        document.getElementById("baseSrtOutput").value = data.srt || "";
-        status.textContent = `Done! Detected language: ${data.language || "auto"}`;
+        const startData = await startRes.json();
+        if (!startRes.ok) throw new Error(startData.detail || "Could not start transcription");
+
+        const jobId = startData.job_id;
+        while (true) {
+          await new Promise((r) => setTimeout(r, 1000));
+          const stRes = await fetch(`${baseUrl}/api/transcribe/status/${jobId}`);
+          const stData = await stRes.json();
+          if (!stRes.ok) throw new Error(stData.detail || "Failed to read progress");
+
+          setTranscribeProgress(stData.percent, stData.stage);
+
+          if (stData.done) {
+            if (stData.error) throw new Error(stData.error);
+            document.getElementById("baseSrtOutput").value = stData.srt || "";
+            status.textContent = `Done! Detected language: ${stData.language || "auto"}`;
+            break;
+          }
+        }
       } catch (err) {
         status.textContent = `Error: ${err.message}`;
       } finally {
