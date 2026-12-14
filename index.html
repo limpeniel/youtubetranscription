@@ -241,6 +241,15 @@
       }
     }
 
+    function splitSrtIntoBatches(srtText, batchSize = 15) {
+      const blocks = srtText.replace(/\r\n/g, "\n").trim().split(/\n\s*\n/).filter(Boolean);
+      const batches = [];
+      for (let i = 0; i < blocks.length; i += batchSize) {
+        batches.push(blocks.slice(i, i + batchSize).join("\n\n"));
+      }
+      return batches;
+    }
+
     async function runTranslate() {
       const baseUrl = getBaseUrl();
       const srtText = document.getElementById("baseSrtOutput").value.trim();
@@ -250,29 +259,41 @@
         return;
       }
 
+      const batches = splitSrtIntoBatches(srtText, 15);
+      if (!batches.length) {
+        alert("No valid SRT blocks found.");
+        return;
+      }
+
       const btn = document.getElementById("translateBtn");
       const status = document.getElementById("translateStatus");
       btn.disabled = true;
-      status.textContent = "Reading reference file and translating SRT to Korean...";
+      translatedCues = [];
 
       try {
-        const formData = new FormData();
-        formData.append("srt_text", srtText);
-        if (fileInput.files && fileInput.files[0]) {
-          formData.append("reference_file", fileInput.files[0]);
+        let refChars = 0;
+        for (let i = 0; i < batches.length; i++) {
+          status.textContent = `Translating batch ${i + 1} of ${batches.length}...`;
+          const formData = new FormData();
+          formData.append("srt_text", batches[i]);
+          if (fileInput.files && fileInput.files[0]) {
+            formData.append("reference_file", fileInput.files[0]);
+          }
+
+          const res = await fetch(`${baseUrl}/api/translate`, {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || "Translation failed");
+
+          refChars = data.reference_chars ?? refChars;
+          translatedCues = translatedCues.concat(data.cues || []);
+          renderResults(translatedCues);
         }
 
-        const res = await fetch(`${baseUrl}/api/translate`, {
-          method: "POST",
-          body: formData,
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Translation failed");
-
-        translatedCues = data.cues || [];
-        renderResults(translatedCues);
         document.getElementById("exportBtn").disabled = translatedCues.length === 0;
-        status.textContent = `Translated ${translatedCues.length} cues (Reference chars: ${data.reference_chars ?? 0}).`;
+        status.textContent = `Translated ${translatedCues.length} cues (Reference chars: ${refChars}).`;
       } catch (err) {
         status.textContent = `Error: ${err.message}`;
       } finally {
